@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trail running coach</title>
+<meta name="claude:search" content="A trail running training coach and run log. Set a goal race, get a week-by-week plan with hill and long run sessions, log runs or import GPX files, track distance and climbing, practise trail skills, and ask a coach questions.">
+<link href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&family=Big+Shoulders+Display:wght@600;800&display=swap" rel="stylesheet">
+<style>
+/* layout: trail-map sheet; headline + plan-as-elevation-profile, then this week, log, skills, coach */
+:root{
+  --bg:#eef0e9;--card:#fafbf7;--ink:#17261f;--muted:#56665d;--line:#d3d9ce;
+  --actual:#1f7a55;--plan:#d9560f;--accent:#b8450a;--on-accent:#fff;--warn-bg:#fbe9d6;
+  --display:"Big Shoulders Display","Arial Narrow",sans-serif;--body:"Atkinson Hyperlegible",system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;
+  --bg:#0f1713;--card:#17211c;--ink:#e8ede6;--muted:#9cada2;--line:#2c3a32;
+  --actual:#2f9e70;--plan:#e0661f;--accent:#f28a45;--on-accent:#1b0d03;--warn-bg:#3a2a17;}}
+:root[data-theme="dark"]{color-scheme:dark;
+  --bg:#0f1713;--card:#17211c;--ink:#e8ede6;--muted:#9cada2;--line:#2c3a32;
+  --actual:#2f9e70;--plan:#e0661f;--accent:#f28a45;--on-accent:#1b0d03;--warn-bg:#3a2a17;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 var(--body)}
+main{max-width:860px;margin:0 auto;padding:20px 16px 60px;display:flex;flex-direction:column;gap:20px}
+h1,h2,h3{font-family:var(--display);line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(34px,8vw,56px);font-weight:800}
+h2{font-size:28px;font-weight:800}
+h3{font-size:21px;font-weight:600}
+p{margin:0}
+.muted{color:var(--muted);font-size:14px}
+section{background:var(--card);border:1px solid var(--line);border-radius:6px;padding:18px;display:flex;flex-direction:column;gap:12px;min-width:0}
+nav{display:flex;gap:4px;flex-wrap:wrap;border-bottom:2px solid var(--line)}
+nav button{background:none;border:0;border-bottom:4px solid transparent;border-radius:0;color:var(--muted);font:600 20px var(--display);padding:8px 12px;margin-bottom:-2px}
+nav button[aria-selected="true"]{color:var(--ink);border-bottom-color:var(--plan)}
+.view{display:none;flex-direction:column;gap:20px}.view.on{display:flex}
+button{font:700 15px var(--body);padding:9px 16px;border-radius:4px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--plan);outline-offset:2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700;min-width:0}
+input,select,textarea{font:16px var(--body);color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:4px;padding:8px;width:100%;min-width:0}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}
+.stat{border-left:4px solid var(--plan);padding-left:10px}
+.stat b{display:block;font:800 32px/1.1 var(--display);font-variant-numeric:tabular-nums}
+.session{display:grid;grid-template-columns:44px 1fr auto;gap:12px;align-items:start;border-top:1px solid var(--line);padding-top:12px}
+.day{font:800 20px var(--display);color:var(--muted)}
+.session.done .day{color:var(--actual)}
+.tag{font-size:13px;font-weight:700;color:var(--actual);white-space:nowrap}
+.warn{background:var(--warn-bg);border-radius:4px;padding:10px 12px}
+#chart{width:100%;position:relative}
+#chart svg{display:block;width:100%;height:auto}
+#tip{position:absolute;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;padding:6px 9px;border-radius:4px;display:none;white-space:nowrap;z-index:2}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:14px;margin-right:6px;vertical-align:middle}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.answer{white-space:pre-wrap;border-left:4px solid var(--actual);padding-left:12px;overflow-wrap:anywhere}
+.me{font-weight:700;white-space:pre-wrap;overflow-wrap:anywhere}
+ol{margin:0;padding-left:20px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <h1 id="headline">Trail running coach</h1>
+  <p class="muted" id="sub">Loading your training…</p>
+</header>
+<p class="warn" id="notice" hidden></p>
+
+<nav role="tablist" aria-label="Sections">
+  <button role="tab" data-v="week">This week</button>
+  <button role="tab" data-v="log">Log a run</button>
+  <button role="tab" data-v="progress">Progress</button>
+  <button role="tab" data-v="skills">Skills</button>
+  <button role="tab" data-v="coach">Ask coach</button>
+  <button role="tab" data-v="goal">Goal</button>
+</nav>
+
+<div class="view" id="v-week">
+  <section>
+    <h2 id="weekTitle">This week</h2>
+    <p class="muted" id="weekSub"></p>
+    <p class="warn" id="load" hidden></p>
+    <div id="sessions" style="display:flex;flex-direction:column;gap:12px"></div>
+  </section>
+</div>
+
+<div class="view" id="v-log">
+  <section>
+    <h2 id="logTitle">Log a run</h2>
+    <label>Import from a GPX file (optional, fills distance, climb and time)<input type="file" id="gpx" accept=".gpx"></label>
+    <form id="runForm" class="grid">
+      <label>Date<input type="date" id="rDate" required></label>
+      <label>Type<select id="rType"><option>Easy</option><option>Long</option><option>Hills</option><option>Skills</option><option>Race</option></select></label>
+      <label><span id="lDist">Distance (km)</span><input type="number" id="rDist" step="0.01" min="0.1" max="500" required></label>
+      <label><span id="lGain">Climb (m)</span><input type="number" id="rGain" step="1" min="0" max="20000" value="0"></label>
+      <label>Time (minutes)<input type="number" id="rMin" step="1" min="1" max="6000" required></label>
+      <label>Effort (1 easy, 10 all out)<input type="number" id="rRpe" min="1" max="10" value="5" required></label>
+      <label style="grid-column:1/-1">Notes: terrain, footing, fuel, how you felt<textarea id="rNote" rows="2" maxlength="500"></textarea></label>
+      <div class="row" style="grid-column:1/-1">
+        <button class="primary" type="submit" id="saveRun">Save run</button>
+        <span class="muted" id="runMsg" role="status"></span>
+      </div>
+    </form>
+  </section>
+</div>
+
+<div class="view" id="v-progress">
+  <section>
+    <div class="stats" id="stats"></div>
+  </section>
+  <section>
+    <h2>Your training block</h2>
+    <p class="muted" id="effortNote"></p>
+    <div class="legend"><span><i style="height:10px;background:var(--actual)"></i>Logged</span><span><i style="border-top:3px solid var(--plan)"></i>Planned</span></div>
+    <div id="chart"><div id="tip"></div></div>
+    <details><summary>Show as table</summary><div class="scroll"><table id="weekTable"></table></div></details>
+  </section>
+  <section>
+    <h2>Run history</h2>
+    <div class="scroll"><table id="runTable"></table></div>
+  </section>
+</div>
+
+<div class="view" id="v-skills"></div>
+
+<div class="view" id="v-coach">
+  <section>
+    <h2>Ask your coach</h2>
+    <p class="muted">Claude answers using your goal, this week's plan and your recent runs. It is not medical advice.</p>
+    <div class="row" id="quick"></div>
+    <div id="thread" style="display:flex;flex-direction:column;gap:12px" aria-live="polite"></div>
+    <form id="askForm" class="row">
+      <input id="ask" maxlength="600" placeholder="How should I pace the climbs on race day?" aria-label="Your question" style="flex:1 1 220px;width:auto">
+      <button class="primary" type="submit" id="askBtn">Ask</button>
+    </form>
+  </section>
+</div>
+
+<div class="view" id="v-goal">
+  <section>
+    <h2>Your goal</h2>
+    <p class="muted">The plan is built from these. Change them any time; your logged runs stay.</p>
+    <form id="goalForm" class="grid">
+      <label>Units<select id="gUnit"><option value="km">Kilometres and metres</option><option value="mi">Miles and feet</option></select></label>
+      <label>Race name (optional)<input id="gName" maxlength="60"></label>
+      <label>Race date<input type="date" id="gDate" required></label>
+      <label><span id="lgDist">Race distance (km)</span><input type="number" id="gDist" step="0.1" min="3" max="400" required></label>
+      <label><span id="lgGain">Race climb (m)</span><input type="number" id="gGain" min="0" max="80000" required></label>
+      <label><span id="lgBase">Weekly distance now (km)</span><input type="number" id="gBase" step="0.1" min="0" max="400" required></label>
+      <label>Run days per week<select id="gDays"><option>3</option><option selected>4</option><option>5</option></select></label>
+      <div class="row" style="grid-column:1/-1"><button class="primary" type="submit">Build my plan</button><span class="muted" id="goalMsg" role="status"></span></div>
+    </form>
+  </section>
+</div>
+</main>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const iso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+const day=s=>{const[y,m,d]=s.split("-").map(Number);return new Date(y,m-1,d)};
+const addDays=(d,n)=>new Date(d.getFullYear(),d.getMonth(),d.getDate()+n);
+const monday=d=>addDays(d,-((d.getDay()+6)%7));
+const short=d=>d.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+const MI=1.609344,FT=0.3048;
+
+let profile=null,runs=[],store=null,ready=false;
+const today=()=>new Date();
+
+/* units: stored in km and m */
+const unit=()=>profile?.unit||$("gUnit").value;
+const imp=()=>unit()==="mi";
+const dist=km=>(imp()?km/MI:km).toFixed(1)+(imp()?" mi":" km");
+const climb=m=>Math.round(imp()?m/FT:m)+(imp()?" ft":" m");
+const effort=(km,m)=>km+m/100;
+
+function example(){return{example:true,unit:unit_(),name:"",date:iso(addDays(today(),84)),dist:21,gain:800,base:20,days:4,start:iso(monday(today()))}}
+function unit_(){return /-US$/i.test(navigator.language)?"mi":"km"}
+
+/* plan: build 3 weeks, recover 1, taper the last 2 */
+function plan(p){
+  const start=monday(day(p.start)),race=day(p.date);
+  const n=Math.max(1,Math.min(52,Math.floor((monday(race)-start)/6048e5+0.5)+1));
+  const base=Math.max(12,p.base),peak=Math.max(base,Math.min(base*1.8,Math.max(p.dist*1.6,30)));
+  const taper=n>=8?2:n>=3?1:0,build=n-taper,weeks=[];
+  let level=base;
+  for(let i=0;i<n;i++){
+    let km,kind;
+    if(i>=build){kind=i===n-1?"Race week":"Taper";km=level*(i===n-1?0.4:0.7)}
+    else if(i%4===3){kind="Recovery";km=level*0.75}
+    else{kind="Build";if(i>0)level=Math.min(peak,level*1.08);km=level}
+    const perKm=Math.min(60,p.gain/p.dist);
+    const vert=km*perKm*(kind==="Build"?Math.min(1,0.6+0.5*i/Math.max(1,build-1)):0.6);
+    weeks.push({i,start:addDays(start,i*7),kind,km,vert:Math.round(vert/10)*10});
+  }
+  return weeks;
+}
+function sessions(p,w){
+  const share=p.days==3?{long:.45,hills:.3,easy:[.25]}:p.days==4?{long:.4,hills:.25,easy:[.2,.15]}:{long:.35,hills:.22,easy:[.18,.13,.12]};
+  const long=Math.min(w.km*share.long,p.dist*0.85,35);
+  const list=[
+    {d:1,type:"Hills",name:"Hill repeats",km:w.km*share.hills,gain:w.vert*.45,how:w.kind==="Build"?`Warm up 15 min. ${4+Math.min(6,Math.floor(w.i/2))} × 2 min uphill at a hard but steady effort, jog down relaxed. Cool down.`:"Warm up, then 4 × 1 min uphill, smooth and controlled. Cool down."},
+    {d:3,type:"Easy",name:"Easy trail run",km:w.km*share.easy[0],gain:w.vert*.1,how:"Conversational effort. Walk any climb that pushes your breathing."},
+    {d:5,type:"Long",name:"Long trail run",km:long,gain:w.vert*.45,how:"Time on feet at easy effort. Power hike steep climbs and practise your race food and water."}
+  ];
+  if(share.easy[1])list.push({d:6,type:"Skills",name:"Technique run",km:w.km*share.easy[1],gain:0,how:"Easy running with 15 min of downhill and footwork drills from the Skills tab."});
+  if(share.easy[2])list.push({d:2,type:"Easy",name:"Recovery jog",km:w.km*share.easy[2],gain:0,how:"Very easy, flat if you can. Skip it if your legs are heavy."});
+  if(w.kind==="Race week"){
+    const rd=(day(p.date).getDay()+6)%7;
+    const pre=list.filter(s=>(s.type==="Easy"||s.type==="Hills")&&s.d<rd-1);
+    pre.push({d:rd,type:"Race",name:p.name||"Race day",km:p.dist,gain:p.gain,how:"Start slower than feels right. Hike the steep climbs, eat early, save your legs for the last third."});
+    return pre.sort((a,b)=>a.d-b.d);
+  }
+  return list.sort((a,b)=>a.d-b.d);
+}
+const current=()=>profile||example();
+function weekRuns(start){const a=iso(start),b=iso(addDays(start,6));return runs.filter(r=>r.date>=a&&r.date<=b)}
+const sumEffort=l=>l.reduce((t,r)=>t+effort(r.km,r.gain),0);
+function thisWeek(p,weeks){
+  const now=iso(monday(today()));
+  return weeks.find(w=>iso(w.start)===now)||(today()<weeks[0].start?weeks[0]:null);
+}
+
+function render(){
+  if(!ready)return;
+  const p=current(),weeks=plan(p),w=thisWeek(p,weeks),left=Math.round((day(p.date)-day(iso(today())))/864e5);
+  $("headline").textContent=left>0?`${left} day${left===1?"":"s"} to ${p.name||"your race"}`:left===0?"Race day":"Set your next race";
+  $("sub").textContent=p.example?"Example plan for a half marathon trail race. Open Goal to build yours.":`${dist(p.dist)} with ${climb(p.gain)} of climbing on ${short(day(p.date))}`;
+
+  /* week */
+  const box=$("sessions");box.innerHTML="";
+  if(!w){$("weekTitle").textContent="Plan finished";$("weekSub").textContent="Set a new race date on the Goal tab to get a fresh plan.";$("load").hidden=true}
+  else{
+    $("weekTitle").textContent=`Week ${w.i+1} of ${weeks.length}: ${w.kind.toLowerCase()}`;
+    const done=weekRuns(w.start),used=new Set();
+    $("weekSub").textContent=`${short(w.start)} to ${short(addDays(w.start,6))}. Plan: ${dist(w.km)}, ${climb(w.vert)} climb. Logged: ${dist(done.reduce((t,r)=>t+r.km,0))}, ${climb(done.reduce((t,r)=>t+r.gain,0))}.`;
+    for(const s of sessions(p,w)){
+      const hit=done.find(r=>r.type===s.type&&!used.has(r));if(hit)used.add(hit);
+      const el=document.createElement("div");el.className="session"+(hit?" done":"");
+      el.innerHTML=`<div class="day">${["Mon","Tue","Wed","Thu","Fri","Sat","Sun"][s.d]}</div><div><h3>${esc(s.name)}</h3><p class="muted">${dist(s.km)}${s.gain>5?" · "+climb(s.gain)+" climb":""}</p><p>${esc(s.how)}</p></div>`;
+      if(hit){el.insertAdjacentHTML("beforeend",'<span class="tag">✓ Done</span>')}
+      else{const b=document.createElement("button");b.textContent="Log it";b.onclick=()=>{
+        $("rType").value=s.type;$("rDate").value=iso(today());show("log");$("rDist").focus()};el.append(b)}
+      box.append(el);
+    }
+    const prior=[1,2,3,4].map(k=>sumEffort(weekRuns(addDays(monday(today()),-7*k)))).filter(x=>x>0);
+    const avg=prior.length?prior.reduce((a,b)=>a+b,0)/prior.length:0,cur=sumEffort(weekRuns(monday(today())));
+    const hot=prior.length>=2&&cur>avg*1.3;
+    $("load").hidden=!hot;
+    if(hot)$("load").textContent=`⚠ This week is ${Math.round((cur/avg-1)*100)}% above your recent average. Keep the remaining runs easy or drop one.`;
+  }
+  progress(p,weeks);
+}
+
+function progress(p,weeks){
+  const month=runs.filter(r=>r.date>iso(addDays(today(),-28)));
+  const longest=month.reduce((m,r)=>Math.max(m,r.km),0);
+  let streak=0;for(let k=0;k<200;k++){const has=weekRuns(addDays(monday(today()),-7*k)).length;if(has)streak++;else if(k>0)break}
+  $("stats").innerHTML=[["Last 28 days",dist(month.reduce((t,r)=>t+r.km,0))],["Climb, 28 days",climb(month.reduce((t,r)=>t+r.gain,0))],["Longest run, 28 days",dist(longest)],["Weeks in a row",streak]].map(([l,v])=>`<div class="stat"><b>${v}</b><span class="muted">${l}</span></div>`).join("");
+
+  const data=weeks.map(w=>({w,plan:effort(w.km,w.vert),got:sumEffort(weekRuns(w.start)),n:weekRuns(w.start).length}));
+  data.forEach(d=>{if(d.w.kind==="Race week")d.plan=sessions(p,d.w).reduce((t,s)=>t+effort(s.km,s.gain),0)});
+  const conv=v=>imp()?v/MI:v,u=imp()?"mi":"km";
+  $("effortNote").textContent=`Weekly effort distance: distance plus climb (${imp()?"about 500 ft of climb counts as 1 mi":"100 m of climb counts as 1 km"}).`;
+  const W=Math.max(300,$("chart").clientWidth||700),H=230,L=34,B=22,T=10;
+  const max=Math.max(10,...data.map(d=>conv(Math.max(d.plan,d.got))));
+  const step=max>100?50:max>40?20:max>20?10:5,top=Math.ceil(max/step)*step;
+  const sw=(W-L)/data.length,y=v=>T+(H-T-B)*(1-v/top),x=i=>L+sw*i+sw/2;
+  let g="";
+  for(let v=0;v<=top;v+=step)g+=`<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text x="${L-6}" y="${y(v)+4}" text-anchor="end">${v}</text>`;
+  const every=Math.ceil(data.length/(W/60));
+  data.forEach((d,i)=>{
+    const bw=Math.max(3,Math.min(24,sw-4)),h=H-B-y(conv(d.got));
+    if(d.got>0){const r=Math.min(4,h,bw/2),X=x(i)-bw/2,Y=H-B-h;g+=`<path fill="var(--actual)" d="M${X} ${H-B}V${Y+r}Q${X} ${Y} ${X+r} ${Y}H${X+bw-r}Q${X+bw} ${Y} ${X+bw} ${Y+r}V${H-B}Z"/>`}
+    if(i%every===0&&x(i)<W-22)g+=`<text x="${x(i)}" y="${H-6}" text-anchor="middle">${esc(short(d.w.start))}</text>`;
+  });
+  g+=`<polyline fill="none" stroke="var(--plan)" stroke-width="2" stroke-linejoin="round" points="${data.map((d,i)=>x(i)+","+y(conv(d.plan))).join(" ")}"/>`;
+  data.forEach((d,i)=>{g+=`<circle cx="${x(i)}" cy="${y(conv(d.plan))}" r="4" fill="var(--plan)" stroke="var(--card)" stroke-width="2"/><rect data-i="${i}" x="${L+sw*i}" y="0" width="${sw}" height="${H}" fill="transparent"/>`});
+  $("chart").querySelector("svg")?.remove();
+  $("chart").insertAdjacentHTML("afterbegin",`<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Planned and logged weekly effort distance in ${u}" style="font:12px var(--body);fill:var(--muted)">${g}</svg>`);
+  const svg=$("chart").querySelector("svg"),tip=$("tip");
+  svg.onpointermove=svg.onpointerdown=e=>{const i=e.target.dataset?.i;if(i==null){tip.style.display="none";return}
+    const d=data[i];tip.textContent=`${short(d.w.start)}: ${conv(d.got).toFixed(1)} logged / ${conv(d.plan).toFixed(1)} planned ${u}`;
+    tip.style.display="block";const cw=$("chart").clientWidth;tip.style.left=Math.max(0,Math.min(cw-tip.offsetWidth,x(+i)/W*cw-tip.offsetWidth/2))+"px";tip.style.top="0px"};
+  svg.onpointerleave=()=>tip.style.display="none";
+  $("weekTable").innerHTML="<tr><th>Week of</th><th>Type</th><th>Planned</th><th>Logged</th><th>Runs</th></tr>"+data.map(d=>`<tr><td>${esc(short(d.w.start))}</td><td>${d.w.kind}</td><td>${conv(d.plan).toFixed(1)}</td><td>${conv(d.got).toFixed(1)}</td><td>${d.n}</td></tr>`).join("");
+
+  const t=$("runTable");
+  if(!runs.length){t.innerHTML='<tr><td class="muted">No runs yet. Log your first one and it shows up here.</td></tr>';return}
+  t.innerHTML="<tr><th>Date</th><th>Type</th><th>Distance</th><th>Climb</th><th>Pace</th><th>Effort</th><th>Notes</th><th></th></tr>";
+  for(const r of [...runs].sort((a,b)=>b.date.localeCompare(a.date))){
+    const pace=r.min/(imp()?r.km/MI:r.km);let m=Math.floor(pace),s=Math.round((pace-m)*60);if(s===60){m++;s=0}
+    const tr=document.createElement("tr");
+    tr.innerHTML=`<td>${esc(short(day(r.date)))}</td><td>${esc(r.type)}</td><td>${dist(r.km)}</td><td>${climb(r.gain)}</td><td>${m}:${String(s).padStart(2,"0")} /${u}</td><td>${esc(r.rpe)}/10</td><td style="white-space:normal;min-width:140px">${esc(r.note)}</td><td></td>`;
+    const b=document.createElement("button");b.textContent="Delete";
+    b.onclick=async()=>{ if(!b.dataset.sure){b.dataset.sure=1;b.textContent="Confirm delete";return}
+      b.disabled=true;try{await store.del(r.id)}catch(e){b.disabled=false;b.textContent="Failed, retry"}};
+    tr.lastChild.append(b);t.append(tr);
+  }
+}
+
+/* skills */
+const SKILLS=[
+ ["Power hiking","On climbs where running spikes your breathing",["Lean from the ankles, not the waist.","Take short, quick steps; push hands on thighs when it gets steep.","Drill: 6 × 2 min brisk hiking up a steep slope."]],
+ ["Downhill running","Where trail races are won, and quads are wrecked",["Look 3 to 5 steps ahead, not at your feet.","Quick light steps, arms wide for balance, hips over your feet.","Drill: 6 × 45 s down a gentle, clear slope. Add steepness only when relaxed."]],
+ ["Footwork on technical ground","Rocks, roots and loose gravel",["Pick your line early and commit to it.","Land softly on the midfoot and keep your weight moving.","Drill: 10 min on rooty trail at easy effort, counting quick feet."]],
+ ["Ankle and hip strength","Twice a week, 15 minutes at home",["3 × 30 s single-leg balance each side.","3 × 12 calf raises and slow step-downs each leg.","3 × 10 split squats each leg."]],
+ ["Fuel and water","Practise on long runs, never try new food on race day",["Over 75 min, aim for 30 to 60 g of carbohydrate per hour.","Drink to thirst and add salt on hot days."]],
+ ["Trail safety","Before you leave",["Tell someone your route and return time.","Carry a phone, layer, water and light if dusk is possible.","Stop for sharp or one-sided pain. Walk out and get it checked."]]
+];
+$("v-skills").innerHTML=SKILLS.map(([n,w,l])=>`<section><h2>${n}</h2><p class="muted">${w}</p><ol>${l.map(i=>`<li>${i}</li>`).join("")}</ol></section>`).join("");
+
+/* tabs */
+function show(v){
+  document.querySelectorAll("nav button").forEach(b=>b.setAttribute("aria-selected",b.dataset.v===v));
+  document.querySelectorAll(".view").forEach(e=>e.classList.toggle("on",e.id==="v-"+v));
+  try{sessionStorage.setItem("tab",v)}catch(e){}
+  if(v==="progress")render();
+}
+document.querySelectorAll("nav button").forEach(b=>b.onclick=()=>show(b.dataset.v));
+addEventListener("resize",()=>render());
+
+/* forms */
+function labels(){
+  const u=$("gUnit").value==="mi",d=u?"mi":"km",h=u?"ft":"m";
+  $("lDist").textContent=`Distance (${d})`;$("lGain").textContent=`Climb (${h})`;
+  $("lgDist").textContent=`Race distance (${d})`;$("lgGain").textContent=`Race climb (${h})`;$("lgBase").textContent=`Weekly distance now (${d})`;
+}
+const toKm=v=>$("gUnit").value==="mi"?v*MI:v,toM=v=>$("gUnit").value==="mi"?v*FT:v;
+const fromKm=v=>+($("gUnit").value==="mi"?v/MI:v).toFixed(1),fromM=v=>Math.round($("gUnit").value==="mi"?v/FT:v);
+let unitShown;
+$("gUnit").onchange=()=>{
+  const was=unitShown,now=$("gUnit").value;if(was===now)return;
+  const k=now==="mi"?1/MI:MI,m=now==="mi"?1/FT:FT;
+  for(const[id,f]of[["gDist",k],["gBase",k],["rDist",k],["gGain",m],["rGain",m]])if($(id).value!=="")$(id).value=+($(id).value*f).toFixed(id.endsWith("Gain")?0:1);
+  unitShown=now;labels();
+};
+function fillGoal(){
+  const p=current();$("gUnit").value=p.unit;unitShown=p.unit;labels();
+  if(p.example)return;
+  $("gName").value=p.name;$("gDate").value=p.date;$("gDist").value=fromKm(p.dist);$("gGain").value=fromM(p.gain);$("gBase").value=fromKm(p.base);$("gDays").value=p.days;
+}
+$("goalForm").onsubmit=async e=>{
+  e.preventDefault();
+  if($("gDate").value<=iso(today())){$("goalMsg").textContent="Pick a race date after today.";return}
+  if(day($("gDate").value)-today()>364*864e5){$("goalMsg").textContent="Pick a race within the next year.";return}
+  if(!store){$("goalMsg").textContent="Still loading, try again in a moment.";return}
+  const p={unit:$("gUnit").value,name:$("gName").value.trim(),date:$("gDate").value,dist:toKm(+$("gDist").value),gain:Math.round(toM(+$("gGain").value)),base:toKm(+$("gBase").value),days:+$("gDays").value,start:profile&&profile.date===$("gDate").value?profile.start:iso(monday(today()))};
+  try{await store.saveProfile(p);$("goalMsg").textContent="";show("week")}catch(err){$("goalMsg").textContent="Your goal did not save. Try again."}
+};
+$("runForm").onsubmit=async e=>{
+  e.preventDefault();
+  if(!store){$("runMsg").textContent="Still loading, try again in a moment.";return}
+  if($("rDate").value>iso(today())){$("runMsg").textContent="That date is in the future.";return}
+  const run={date:$("rDate").value,type:$("rType").value,km:toKm(+$("rDist").value),gain:Math.round(toM(+$("rGain").value||0)),min:+$("rMin").value,rpe:+$("rRpe").value,note:$("rNote").value.trim()};
+  $("saveRun").disabled=true;
+  try{await store.add(run);$("runForm").reset();$("rDate").value=iso(today());$("gpx").value="";$("runMsg").textContent="Run saved."}
+  catch(err){$("runMsg").textContent="The run did not save. Your entries are still here; try again."}
+  $("saveRun").disabled=false;
+};
+$("gpx").onchange=async()=>{
+  const f=$("gpx").files[0];if(!f)return;
+  try{
+    const x=new DOMParser().parseFromString(await f.text(),"application/xml");
+    const pts=[...x.getElementsByTagName("trkpt")].map(n=>({lat:+n.getAttribute("lat"),lon:+n.getAttribute("lon"),ele:parseFloat(n.getElementsByTagName("ele")[0]?.textContent),t:Date.parse(n.getElementsByTagName("time")[0]?.textContent)}));
+    if(pts.length<2)throw 0;
+    let km=0,gain=0,ref=null;const R=6371,rad=Math.PI/180;
+    pts.forEach((p,i)=>{
+      if(i){const q=pts[i-1],a=Math.sin((p.lat-q.lat)*rad/2)**2+Math.cos(p.lat*rad)*Math.cos(q.lat*rad)*Math.sin((p.lon-q.lon)*rad/2)**2;km+=2*R*Math.asin(Math.sqrt(a))}
+      if(!isNaN(p.ele)){if(ref===null||p.ele<ref)ref=p.ele;else if(p.ele-ref>=3){gain+=p.ele-ref;ref=p.ele}} // 3 m threshold filters GPS noise
+    });
+    $("rDist").value=fromKm(km);$("rGain").value=fromM(gain);
+    const a=pts[0].t,b=pts[pts.length-1].t;
+    if(b>a){$("rMin").value=Math.max(1,Math.round((b-a)/6e4));$("rDate").value=iso(new Date(a))}
+    $("runMsg").textContent="Imported. Check the numbers, then save.";
+  }catch(err){$("runMsg").textContent="No track found in that file. Export a GPX with a recorded track."}
+};
+
+/* coach */
+let sample=null,chat=[],busy=false;
+function context(){
+  const p=current(),weeks=plan(p),w=thisWeek(p,weeks);
+  return `You are a supportive, direct trail running coach. Today is ${iso(today())}. Answer in under 180 words of plain text, no markdown. Use ${imp()?"miles and feet":"kilometres and metres"}. Be specific to the data. For pain, injury or medical symptoms, advise stopping and seeing a professional.
+${p.example?"The runner has not set a goal yet; the plan below is only an example.":""}
+Goal: ${p.name||"trail race"} on ${p.date}, ${dist(p.dist)}, ${climb(p.gain)} climb, ${p.days} run days a week.
+${w?`Week ${w.i+1} of ${weeks.length} (${w.kind}): `+sessions(p,w).map(s=>`${s.name} ${dist(s.km)} ${climb(s.gain)}`).join("; "):"No active plan week."}
+Recent runs (newest first): ${[...runs].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,20).map(r=>`${r.date} ${r.type} ${dist(r.km)} ${climb(r.gain)} ${r.min}min effort ${r.rpe}/10 ${r.note}`).join(" | ")||"none logged"}`;
+}
+async function ask(q){
+  q=q.trim();if(!q||busy||!sample)return;busy=true;$("askBtn").disabled=true;
+  const me=document.createElement("p");me.className="me";me.textContent=q;
+  const out=document.createElement("p");out.className="answer";out.textContent="Thinking…";
+  $("thread").append(me,out);$("ask").value="";
+  const msgs=[...chat.slice(-6),{role:"user",content:q}];
+  msgs[0]={role:"user",content:context()+"\n\n"+msgs[0].content};
+  try{
+    const r=await sample(msgs,{cache:false,onText:({text})=>out.textContent=text});
+    out.textContent=r.text;chat.push({role:"user",content:q},{role:"assistant",content:r.text});
+  }catch(err){
+    out.textContent=err?.code==="rate_limited"?"The coach is busy. Wait a minute and ask again.":"The coach could not answer. Try again.";
+    $("ask").value=q;
+  }
+  busy=false;$("askBtn").disabled=false;
+}
+$("askForm").onsubmit=e=>{e.preventDefault();ask($("ask").value)};
+for(const q of["How is my training going?","Adjust this week, I'm tired","How do I get better at downhills?"]){
+  const b=document.createElement("button");b.textContent=q;b.onclick=()=>ask(q);$("quick").append(b);
+}
+
+/* storage */
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+function notice(t){$("notice").textContent=t;$("notice").hidden=false}
+let filled=false;
+function loaded(){ready=true;if(!filled){filled=true;fillGoal()}render()}
+function local(){
+  let d={profile:null,runs:[]};
+  try{d=JSON.parse(localStorage.getItem("trailcoach"))||d}catch(e){}
+  const save=()=>{try{localStorage.setItem("trailcoach",JSON.stringify({profile,runs}))}catch(e){notice("This browser is blocking storage, so entries will be lost when you close the page.")}};
+  profile=d.profile;runs=d.runs||[];
+  store={saveProfile:async p=>{profile=p;save();render()},add:async r=>{runs.push({...r,id:newId()});save();render()},del:async id=>{runs=runs.filter(r=>r.id!==id);save();render()}};
+  notice("Sign-in storage is unavailable here, so your training is saved in this browser only.");
+  loaded();
+}
+async function init(){
+  const use=n=>window.claude?.use?window.claude.use(n):Promise.resolve(null);
+  use("sample").then(s=>{sample=s;if(!s){$("askForm").hidden=true;$("quick").hidden=true;$("thread").textContent="The coach chat is not available in this view. Your plan and log still work."}});
+  const[db,user]=await Promise.all([use("db"),use("user")]);
+  const id=db&&user?await user.id():null;
+  if(!id){local();return}
+  const base="data/users/"+id,pd=db.doc(base+"/profile"),rc=db.collection(base+"/lists/runs");
+  store={saveProfile:p=>pd.set(p),add:r=>rc.doc(newId()).set(r),del:i=>rc.doc(i).delete()};
+  let gotP=false,gotR=false;
+  const fail=()=>{notice("Your saved training did not load. Reload the page to try again.");store=null};
+  const timer=setTimeout(fail,10000);
+  const check=()=>{if(gotP&&gotR){clearTimeout(timer);$("notice").hidden=true;loaded()}};
+  pd.onSnapshot(s=>{profile=s.exists?{...s.data()}:null;gotP=true;check()},fail);
+  rc.onSnapshot(s=>{runs=s.docs.map(d=>({...d.data(),id:d.id}));gotR=true;check()},fail);
+}
+$("rDate").value=iso(today());
+$("gUnit").value=unit_();unitShown=$("gUnit").value;labels();
+let tab="week";try{tab=sessionStorage.getItem("tab")||"week"}catch(e){}
+show(tab);
+init().catch(local);
+</script>
+</body>
+</html>
